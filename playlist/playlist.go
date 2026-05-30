@@ -4,6 +4,7 @@ package playlist
 import (
 	"math/rand"
 	"net/url"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -268,10 +269,11 @@ func trackFromURL(rawURL string) Track {
 		return t
 	}
 
-	// Extract filename from URL path
-	base := filepath.Base(u.Path)
+	// Extract filename from URL path. Use `path` (not filepath) because
+	// URL paths always use forward slashes regardless of OS.
+	base := path.Base(u.Path)
 	if base != "" && base != "." && base != "/" {
-		name := strings.TrimSuffix(base, filepath.Ext(base))
+		name := strings.TrimSuffix(base, path.Ext(base))
 		if name != "" && name != "stream" && name != "rest" {
 			t.Title = name
 			return t

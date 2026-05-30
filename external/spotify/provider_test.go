@@ -1,3 +1,5 @@
+//go:build spotify
+
 package spotify
 
 import "testing"

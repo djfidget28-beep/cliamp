@@ -69,3 +69,12 @@ func (p *SpotifyProvider) CreatePlaylist(_ context.Context, _ string) (string, e
 
 // SetAuthURLObserver is a no-op on Windows.
 func SetAuthURLObserver(_ func(string)) {}
+
+// DefaultClientID is empty on Windows where Spotify is disabled.
+const DefaultClientID = ""
+
+// CredsPath reports no credentials path on Windows.
+func CredsPath() (string, error) { return "", errSpotifyUnavailable }
+
+// DeleteCreds is a no-op on Windows and reports nothing removed.
+func DeleteCreds() (bool, error) { return false, nil }

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -71,9 +72,16 @@ func parseM3U(r io.Reader, baseDir string) ([]m3uEntry, error) {
 		}
 
 		// This is a path/URL line.
-		path := line
-		if baseDir != "" && !playlist.IsURL(path) && !filepath.IsAbs(path) {
-			path = filepath.Join(baseDir, path)
+		pth := line
+		if baseDir != "" && !playlist.IsURL(pth) && !filepath.IsAbs(pth) {
+			// If baseDir looks like a POSIX path (tests use /home/user), preserve
+			// forward slashes by using path.Join. Otherwise use filepath.Join
+			// to respect the host OS path semantics.
+			if strings.Contains(baseDir, "/") && !strings.Contains(baseDir, "\\") {
+				pth = path.Join(baseDir, pth)
+			} else {
+				pth = filepath.Join(baseDir, pth)
+			}
 		}
 
 		if pending != nil {

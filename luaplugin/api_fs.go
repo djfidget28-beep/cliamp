@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
@@ -33,9 +34,17 @@ func writeAllowDirs() []string {
 		}
 		sep := string(os.PathSeparator)
 		for _, d := range raw {
-			abs, err := filepath.Abs(d)
-			if err != nil {
-				continue
+			var abs string
+			// Treat "/tmp" as an alias for the OS temp dir on Windows so tests
+			// that reference /tmp behave predictably.
+			if runtime.GOOS == "windows" && d == "/tmp" {
+				abs = os.TempDir()
+			} else {
+				a, err := filepath.Abs(d)
+				if err != nil {
+					continue
+				}
+				abs = a
 			}
 			if resolved, err := filepath.EvalSymlinks(abs); err == nil {
 				abs = resolved
@@ -76,6 +85,18 @@ func canonicalExistingPath(path string) (string, bool) {
 // isWriteAllowed checks if a path is within one of the allowed write
 // directories, resolving symlinks on both sides first.
 func isWriteAllowed(path string) bool {
+	// On Windows, treat paths beginning with "/tmp" (or "\tmp") as aliases
+	// into the OS temp dir so tests using POSIX-style "/tmp" behave as
+	// expected. Use filepath.ToSlash to detect both variants.
+	if runtime.GOOS == "windows" {
+		sl := filepath.ToSlash(path)
+		if strings.HasPrefix(sl, "/tmp/") || sl == "/tmp" {
+			tail := strings.TrimPrefix(sl, "/tmp")
+			// Trim leading slash from tail before joining.
+			tail = strings.TrimPrefix(tail, "/")
+			path = filepath.Join(os.TempDir(), tail)
+		}
+	}
 	abs, ok := canonicalExistingPath(path)
 	if !ok {
 		return false

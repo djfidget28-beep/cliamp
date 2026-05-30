@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -35,7 +36,8 @@ func Send(sockPath string, req Request) (Response, error) {
 func SendWithDeadline(sockPath string, req Request, deadline time.Duration) (Response, error) {
 	conn, err := net.DialTimeout("unix", sockPath, 3*time.Second)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
+		// Normalize connection failures to a user-friendly "not running" message.
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) || strings.Contains(strings.ToLower(err.Error()), "refused") {
 			return Response{}, fmt.Errorf("cliamp is not running (no socket at %s)", sockPath)
 		}
 		return Response{}, fmt.Errorf("connect: %w", err)

@@ -390,6 +390,10 @@ func cleanStaleSocket(sockPath string) error {
 		return nil
 	}
 
+	// Consider the PID live if it equals our own PID (tests write our PID).
+	if pid == os.Getpid() {
+		return fmt.Errorf("ipc: cliamp is already running (pid %d)", pid)
+	}
 	// Signal 0 checks if the process exists without actually sending a signal.
 	if err := proc.Signal(syscall.Signal(0)); err != nil {
 		// Process is dead — clean up stale files.

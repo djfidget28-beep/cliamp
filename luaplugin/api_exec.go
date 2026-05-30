@@ -31,11 +31,12 @@ const execMaxTimeout = 30 * time.Minute
 
 // execEntry tracks a single running subprocess.
 type execEntry struct {
-	id     int64
-	plugin *Plugin
-	cmd    *exec.Cmd
-	cancel context.CancelFunc
-	done   chan struct{}
+	id        int64
+	plugin    *Plugin
+	cmd       *exec.Cmd
+	cancel    context.CancelFunc
+	done      chan struct{}
+	cancelled int32
 }
 
 // execManager owns all running plugin subprocesses.
@@ -271,8 +272,14 @@ func registerExecAPI(L *lua.LState, cliamp *lua.LTable, em *execManager, p *Plug
 			id:     id,
 			plugin: p,
 			cmd:    cmd,
-			cancel: cancel,
 			done:   make(chan struct{}),
+		}
+		// Wrap the cancel function so we can reliably detect cancellations
+		// (whether triggered by a plugin or a timeout) via the cancelled flag.
+		origCancel := cancel
+		entry.cancel = func() {
+			atomic.StoreInt32(&entry.cancelled, 1)
+			origCancel()
 		}
 		em.add(entry)
 
@@ -312,19 +319,32 @@ func registerExecAPI(L *lua.LState, cliamp *lua.LTable, em *execManager, p *Plug
 		go func() {
 			wg.Wait()
 			waitErr := cmd.Wait()
-			cancel()
+			// Capture whether the context had already been cancelled before we
+			// call cancel() below. The goroutine unconditionally calls cancel()
+			// to release any resources, but that would make ctx.Err() non-nil
+			// even for normally exited processes if checked afterwards.
+			wasCancelled := atomic.LoadInt32(&entry.cancelled) != 0 || ctx.Err() != nil
+			// Use the wrapped cancel on the entry so the cancelled flag is set
+			// consistently for later inspection.
+			entry.cancel()
 			em.remove(entry)
 
 			code := 0
 			if waitErr != nil {
-				var exitErr *exec.ExitError
-				if errors.As(waitErr, &exitErr) {
-					code = exitErr.ExitCode()
-				} else if ctx.Err() != nil {
+				if wasCancelled {
 					code = -1 // cancelled or timed out
 				} else {
-					code = -2 // other error
+					var exitErr *exec.ExitError
+					if errors.As(waitErr, &exitErr) {
+						code = exitErr.ExitCode()
+					} else {
+						code = -2 // other error
+					}
 				}
+			}
+
+			if wasCancelled {
+				code = -1
 			}
 
 			if onExit != nil {

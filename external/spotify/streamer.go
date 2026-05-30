@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build spotify && !windows
 
 // Package spotify integrates Spotify playback into cliamp via go-librespot.
 package spotify

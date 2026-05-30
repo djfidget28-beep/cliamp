@@ -166,9 +166,6 @@ func run(overrides config.Overrides, positional []string, daemon bool) error {
 		}
 	}
 
-	if spotifyProv != nil {
-		defer spotifyProv.Close()
-	}
 	if ytProviders.Music != nil {
 		defer ytProviders.Music.Close()
 	}
@@ -251,7 +248,7 @@ func run(overrides config.Overrides, positional []string, daemon bool) error {
 	defer p.Close()
 
 	if spotifyProv != nil {
-		p.RegisterStreamerFactory("spotify:", spotifyProv.NewStreamer)
+		p.RegisterStreamerFactory("spotify:", spotifyProv.Streamer)
 	}
 
 	p.RegisterBufferedURLMatcher(func(u string) bool {

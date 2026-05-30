@@ -7,6 +7,10 @@ import (
 
 // Dir returns the cliamp configuration directory (~/.config/cliamp).
 func Dir() (string, error) {
+	// Prefer explicit HOME for reproducible tests and cross-platform behavior.
+	if h := os.Getenv("HOME"); h != "" {
+		return filepath.Join(h, ".config", "cliamp"), nil
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
@@ -26,6 +30,9 @@ func PluginDir() (string, error) {
 // DataDir returns the cliamp data directory (~/.local/share/cliamp), used for
 // state that is not user-edited config: plugin stores, downloaded assets, etc.
 func DataDir() (string, error) {
+	if h := os.Getenv("HOME"); h != "" {
+		return filepath.Join(h, ".local", "share", "cliamp"), nil
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err

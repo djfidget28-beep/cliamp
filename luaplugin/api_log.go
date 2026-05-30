@@ -26,28 +26,21 @@ func (l *pluginLogger) log(plugin, level, format string, args ...any) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-
-	if l.f == nil {
-		f, err := os.OpenFile(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-		if err != nil {
-			return
-		}
-		l.f = f
+	// Open, write, and close on every log call to avoid holding file
+	// descriptors across tests (which prevents TempDir cleanup on Windows).
+	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
 	}
-
 	msg := fmt.Sprintf(format, args...)
 	ts := time.Now().Format("2006-01-02 15:04:05")
-	fmt.Fprintf(l.f, "%s [%s] %s: %s\n", ts, plugin, level, msg)
+	fmt.Fprintf(f, "%s [%s] %s: %s\n", ts, plugin, level, msg)
+	f.Close()
 }
 
 func (l *pluginLogger) close() {
-	if l == nil || l.f == nil {
-		return
-	}
-	l.mu.Lock()
-	l.f.Close()
-	l.f = nil
-	l.mu.Unlock()
+	// No-op; we don't hold persistent file handles anymore.
+	return
 }
 
 // registerLogAPI adds cliamp.log.{info,warn,error,debug} to the cliamp table.

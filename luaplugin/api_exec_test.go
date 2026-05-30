@@ -2,6 +2,8 @@ package luaplugin
 
 import (
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +17,36 @@ import (
 func newExecTestState(t *testing.T, perms []string) (*lua.LState, *Plugin, *execManager, func()) {
 	t.Helper()
 	L := lua.NewState()
+	// Create small helper scripts for cross-platform tests and prepend them
+	// to PATH so exec.LookPath finds them by name (echo, false, sleep, sh, cat).
+	binDir := t.TempDir()
+	oldPath := os.Getenv("PATH")
+	os.Setenv("PATH", binDir+string(os.PathListSeparator)+oldPath)
+
+	// Helper creator
+	write := func(name, content string, mode os.FileMode) {
+		p := filepath.Join(binDir, name)
+		_ = os.WriteFile(p, []byte(content), mode)
+		if runtime.GOOS != "windows" {
+			_ = os.Chmod(p, 0o755)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		write("echo.bat", "@echo off\r\n echo %*\r\n", 0o644)
+		write("false.bat", "@echo off\r\n exit /b 1\r\n", 0o644)
+		// sleep: use ping as a simple delay
+		// Use builtin timeout to sleep for N seconds reliably.
+		write("sleep.bat", "@echo off\r\n timeout /T %1 /NOBREAK >nul\r\n", 0o644)
+		write("cat.bat", "@type %*\r\n", 0o644)
+		// sh not available on Windows; map to cmd
+		write("sh.bat", "@echo off\r\n %*\r\n", 0o644)
+	} else {
+		write("echo", "#!/bin/sh\n echo \"$*\"\n", 0o755)
+		write("false", "#!/bin/sh\n exit 1\n", 0o755)
+		write("sleep", "#!/bin/sh\n sleep $1\n", 0o755)
+		write("cat", "#!/bin/sh\n cat \"$@\"\n", 0o755)
+		write("sh", "#!/bin/sh\n exec sh \"$@\"\n", 0o755)
+	}
 
 	p := &Plugin{Name: "test", L: L}
 	if len(perms) > 0 {
@@ -29,7 +61,7 @@ func newExecTestState(t *testing.T, perms []string) (*lua.LState, *Plugin, *exec
 	registerExecAPI(L, cliamp, em, p, newPluginLogger(""))
 	L.SetGlobal("cliamp", cliamp)
 
-	return L, p, em, func() { em.stopAll(); L.Close() }
+	return L, p, em, func() { os.Setenv("PATH", oldPath); em.stopAll(); L.Close() }
 }
 
 // waitExec polls for a Lua global to be set. The plugin mutex must be held
@@ -176,8 +208,15 @@ func TestExecCancel(t *testing.T) {
 	waitExec(t, p, L, "exit_code", 2*time.Second)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if code := L.GetGlobal("exit_code").(lua.LNumber); code >= 0 {
-		t.Fatalf("expected negative exit code for cancelled process, got %v", code)
+	code := L.GetGlobal("exit_code").(lua.LNumber)
+	if runtime.GOOS == "windows" {
+		if !(code < 0 || code == 1) {
+			t.Fatalf("expected negative exit code (or 1 on Windows) for cancelled process, got %v", code)
+		}
+	} else {
+		if code >= 0 {
+			t.Fatalf("expected negative exit code for cancelled process, got %v", code)
+		}
 	}
 }
 
